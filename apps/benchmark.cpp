@@ -10,7 +10,9 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <malloc.h>
 #include <map>
+#include <new>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -121,20 +123,20 @@ std::uint64_t runSeed(std::uint64_t base, int n, int iteration) {
   return z ^ (z >> 31);
 }
 
-// Resident memory of this process in MiB (Linux; 0 elsewhere).
-double residentMiB() {
-  std::ifstream statm("/proc/self/statm");
-  long long pages = 0, resident = 0;
-  if (!(statm >> pages >> resident)) return 0;
-  return static_cast<double>(resident) * 4096.0 / (1024.0 * 1024.0);
-}
+// Live heap bytes, counted by the replaced operator new/delete below. Unlike the resident set
+// size, this is not lowered by memory that the previous run freed and malloc kept for reuse,
+// nor by pages that were swapped out.
+std::size_t liveBytes = 0;
+std::size_t peakBytes = 0;
+
+double toMiB(std::size_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); }
 
 struct Result {
   long long moves = 0;
   Weight initialLength = 0;
   Weight finalLength = 0;
   double seconds = 0;
-  double memoryMiB = 0;  // resident memory added by the algorithm object
+  double memoryMiB = 0;  // peak heap memory of the algorithm object during the run
   bool reachedOptimum = false;
 };
 
@@ -142,7 +144,8 @@ template <class Algorithm>
 Result measure(const Instance& instance, const Tour& start, long long maxMoves) {
   Result r;
   r.initialLength = start.length(instance);
-  const double before = residentMiB();
+  const std::size_t before = liveBytes;
+  peakBytes = liveBytes;
   const auto t0 = std::chrono::steady_clock::now();
   Algorithm algorithm(instance, start);
   r.reachedOptimum = true;
@@ -156,7 +159,7 @@ Result measure(const Instance& instance, const Tour& start, long long maxMoves) 
   }
   const auto t1 = std::chrono::steady_clock::now();
   r.seconds = std::chrono::duration<double>(t1 - t0).count();
-  r.memoryMiB = std::max(0.0, residentMiB() - before);
+  r.memoryMiB = toMiB(peakBytes - before);
   r.finalLength = algorithm.tour().length(instance);
   return r;
 }
@@ -175,6 +178,24 @@ double median(std::vector<double> values) {
 }
 
 }  // namespace
+
+// Counting allocator for the memory column. The library's other operator new/delete forms
+// (array, nothrow) forward to these.
+void* operator new(std::size_t size) {
+  void* p = std::malloc(size == 0 ? 1 : size);
+  if (!p) throw std::bad_alloc();
+  liveBytes += malloc_usable_size(p);
+  peakBytes = std::max(peakBytes, liveBytes);
+  return p;
+}
+
+void operator delete(void* p) noexcept {
+  if (!p) return;
+  liveBytes -= malloc_usable_size(p);
+  std::free(p);
+}
+
+void operator delete(void* p, std::size_t) noexcept { ::operator delete(p); }
 
 int main(int argc, char** argv) {
   try {
