@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "data_structure/red_black_sequence.hpp"
 #include "data_structure/treap_sequence.hpp"
 
 namespace twoopt {
@@ -46,5 +47,6 @@ void RepeatedTwoOpt<Sequence>::rebuild(EdgeId e) {
 
 // One line per EdgeSequence implementation.
 template class RepeatedTwoOpt<TreapSequence>;
+template class RepeatedTwoOpt<RedBlackSequence>;
 
 }  // namespace twoopt
