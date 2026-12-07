@@ -6,13 +6,17 @@
 // direct measurement, not total minus build. --trace writes one row per move.
 // All algorithms of one (size, iteration) pair get the same instance and start tour.
 #include <algorithm>
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#else
+#include <malloc.h>
+#endif
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <malloc.h>
 #include <map>
 #include <new>
 #include <sstream>
@@ -220,19 +224,28 @@ double median(std::vector<double> values) {
 
 }  // namespace
 
+// Usable size of a malloc block: glibc and macOS name the function differently.
+std::size_t blockSize(void* p) {
+#if defined(__APPLE__)
+  return malloc_size(p);
+#else
+  return malloc_usable_size(p);
+#endif
+}
+
 // Counting allocator for the memory column. The library's other operator new/delete forms
 // (array, nothrow) forward to these.
 void* operator new(std::size_t size) {
   void* p = std::malloc(size == 0 ? 1 : size);
   if (!p) throw std::bad_alloc();
-  liveBytes += malloc_usable_size(p);
+  liveBytes += blockSize(p);
   peakBytes = std::max(peakBytes, liveBytes);
   return p;
 }
 
 void operator delete(void* p) noexcept {
   if (!p) return;
-  liveBytes -= malloc_usable_size(p);
+  liveBytes -= blockSize(p);
   std::free(p);
 }
 
