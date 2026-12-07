@@ -2,7 +2,9 @@
 // testSequence() works for every EdgeSequence, so new backends only need one more call in main().
 #include <vector>
 
+#include "data_structure/red_black_sequence.hpp"
 #include "data_structure/treap_sequence.hpp"
+#include "data_structure/two_level_list_sequence.hpp"
 #include "sequence_model.hpp"
 #include "twoopt/util/generators.hpp"
 #include "util/random.hpp"
@@ -14,8 +16,13 @@ namespace {
 template <EdgeSequence Sequence>
 void testSequence() {
   Random random(11);
-  for (int n = 3; n <= 40; ++n) {
-    for (int trial = 0; trial < 3; ++trial) {
+  std::vector<int> sizes;
+  for (int n = 3; n <= 40; ++n) sizes.insert(sizes.end(), 3, n);
+  sizes.insert(sizes.end(), {100, 257, 1000});  // deeper trees, more segments
+  for (std::size_t run = 0; run < sizes.size(); ++run) {
+    const int n = sizes[run];
+    const int trial = static_cast<int>(run);
+    {
       const Instance instance = uniformRandomInstance(n, 1000, 100 * n + trial);
       Tour tour(randomOrder(n, 100 * n + trial));
       const Edge reference = tour.edge(static_cast<EdgeId>(random.below(n)));
@@ -47,5 +54,7 @@ void testSequence() {
 
 int main() {
   testSequence<TreapSequence>();
+  testSequence<RedBlackSequence>();
+  testSequence<TwoLevelListSequence>();
   return 0;
 }

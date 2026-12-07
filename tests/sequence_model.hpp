@@ -32,6 +32,8 @@ void checkSequence(const Sequence& sequence, const Instance& instance, const Tou
     best = std::min(best, Candidate{twoMoveDelta(instance, reference.from, reference.to, edge.from, edge.to), edge.id});
   }
   CHECK(sequence.best() == best);
+  // Backends with internal invariants (balance, segment sizes) check them too.
+  if constexpr (requires { sequence.isValid(); }) CHECK(sequence.isValid());
 }
 
 }  // namespace twoopt::test
