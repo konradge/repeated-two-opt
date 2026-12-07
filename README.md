@@ -23,7 +23,7 @@ ctest --test-dir build --output-on-failure
 ```bash
 build/generate instance euclidean 1000 42 > instance.txt   # uniform|metric|euclidean|clustered|circle|grid
 build/generate tour random 1000 42 > tour.txt               # identity|random
-build/two_opt instance.txt --tour tour.txt --algorithm treap   # or redblack, twolevel, naive; --print-tour
+build/two_opt instance.txt --tour tour.txt --algorithm treap   # or redblack, twolevel, btree, naive; --print-tour
 ```
 
 Benchmark (one CSV row per run; preprocessing is included in the time; build in Release):
@@ -61,6 +61,7 @@ include/twoopt/                   src/
     edge_sequence.hpp                 treap_sequence.hpp/.cpp      T(e) as a treap with lazy reversal
                                       red_black_sequence.hpp/.cpp  red-black tree, join-based split/join
                                       two_level_list_sequence.*    Fredman et al.'s two-level list, O(√n)
+                                      b_tree_sequence.hpp/.cpp     B+-tree with fat leaves, cache-friendly
   algorithm/                        algorithm/
     two_opt_algorithm.hpp             repeated_two_opt.hpp/.cpp    Theorem 7/9, templated on T(e)
                                       naive_two_opt.hpp/.cpp       Θ(n²) reference search
@@ -96,4 +97,10 @@ compared with `NaiveTwoOpt` in `tests/test_repeated_two_opt.cpp`.
 - `TwoLevelListSequence` is not in the paper: the two-level doubly-linked list of Fredman,
   Johnson, McGeoch, Ostheimer (J. Algorithms 18, 1995) with per-segment minima, giving
   O(√n) per update and O(n√n) per iteration.
+- `BTreeSequence` is not in the paper either: a B+-tree (leaves of up to 32 edges stored
+  inline with their deltas, inner nodes of up to 16 children) with the same lazy reversal
+  and minima per node, O(B log_B n) per update. A move reverses the piece from x to y as a
+  whole and overwrites its two end entries, so it needs two splits instead of four.
+  Despite the shallower tree it is slower than the treap at n ≤ 3000: every `pull` of an
+  inner node reads all of its children, and splits/merges copy whole leaves.
 - Each of the n² tree nodes takes about 80 bytes; n = 1500 needs about 200 MB.

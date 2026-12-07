@@ -91,14 +91,14 @@
   <text x="382.5" y="652" text-anchor="middle" class="file">src/…/red_black_sequence.*</text>
   <text x="382.5" y="670" text-anchor="middle" class="note">worst-case O(log n)</text>
 
-  <rect x="510" y="610" width="215" height="70" rx="6" class="planned"/>
-  <text x="617.5" y="634" text-anchor="middle" class="name gray">BTreeSequence</text>
-  <text x="617.5" y="652" text-anchor="middle" class="note">planned · cache-friendly</text>
+  <rect x="510" y="610" width="215" height="70" rx="6" class="impl"/>
+  <text x="617.5" y="634" text-anchor="middle" class="name">BTreeSequence</text>
+  <text x="617.5" y="652" text-anchor="middle" class="file">src/…/b_tree_sequence.*</text>
   <text x="617.5" y="670" text-anchor="middle" class="note">O(B log_B n) per update</text>
 
   <rect x="745" y="610" width="215" height="70" rx="6" class="impl"/>
   <text x="852.5" y="634" text-anchor="middle" class="name">TwoLevelListSequence</text>
-  <text x="852.5" y="652" text-anchor="middle" class="file">src/…/two_level_list_sequence.*</text>
+  <text x="852.5" y="652" text-anchor="middle" class="file">…/two_level_list_sequence.*</text>
   <text x="852.5" y="670" text-anchor="middle" class="note">O(√n) per update</text>
 
   <!-- Shared building blocks -->
