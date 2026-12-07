@@ -23,17 +23,25 @@ ctest --test-dir build --output-on-failure
 ```bash
 build/generate instance euclidean 1000 42 > instance.txt   # uniform|metric|euclidean|clustered|circle|grid
 build/generate tour random 1000 42 > tour.txt               # identity|random
-build/two_opt instance.txt --tour tour.txt --algorithm treap   # or redblack, twolevel, btree, naive; --print-tour
+build/two_opt instance.txt --tour tour.txt --algorithm treap   # or redblack, twolevel, btree, naive; --max-moves m; --print-tour
 ```
 
-Benchmark (one CSV row per run; preprocessing is included in the time; build in Release):
+Benchmark (one CSV row per run; build in Release):
 
 ```bash
 cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release -j
 build-release/benchmark --max-size 2000 --step 200 --iterations 5 --warmup 1 \
-    --instance euclidean --time-limit 120 --output results.csv
+    --instance euclidean --time-limit 120 --output results.csv --trace moves.csv
 build-release/benchmark --help   # all options: algorithms, min size, seed, start tour, max moves, ...
 ```
+
+Preparation and moves are measured separately. `build_s` and `build_memory_mib` cover the
+constructor (the O(n²) preprocessing) alone. Every `bestMove()` and `apply()` call is timed on
+its own: `moves_s` is their sum, and `move_ms = search_ms + apply_ms` per move (the final
+2-optimality check counts as search). `peak_memory_mib` is the peak heap use of the whole run,
+`total_s = build_s + moves_s`. With `--trace`, a second CSV gets one row per move
+(`move, delta, search_ms, apply_ms`), e.g. to see how the cost of a move changes during a run.
+Memory is counted by a replaced `operator new`, not from the resident set size.
 
 Instance file: `n`, then the symmetric n×n weight matrix. Tour file: `n`, then the vertices
 in tour order. `#` starts a comment. Weights are integers, so all comparisons are exact.
