@@ -98,9 +98,10 @@ compared with `NaiveTwoOpt` in `tests/test_repeated_two_opt.cpp`.
   Johnson, McGeoch, Ostheimer (J. Algorithms 18, 1995) with per-segment minima, giving
   O(√n) per update and O(n√n) per iteration.
 - `BTreeSequence` is not in the paper either: a B+-tree (leaves of up to 32 edges stored
-  inline with their deltas, inner nodes of up to 16 children) with the same lazy reversal
-  and minima per node, O(B log_B n) per update. A move reverses the piece from x to y as a
-  whole and overwrites its two end entries, so it needs two splits instead of four.
-  Despite the shallower tree it is slower than the treap at n ≤ 3000: every `pull` of an
-  inner node reads all of its children, and splits/merges copy whole leaves.
+  inline with their deltas, inner nodes of up to 16 children), O(B log_B n) per update.
+  It is built to touch little memory: an inner node stores each child's size, minima and
+  pending reversal bit next to the child pointer, so updating or reversing a node never
+  reads its children; splits and merges move only the smaller part of a node, because every
+  moved child needs its parent pointer rewritten; and a move reverses the piece from x to y
+  as a whole and overwrites its two end entries, so it needs two splits instead of four.
 - Each of the n² tree nodes takes about 80 bytes; n = 1500 needs about 200 MB.

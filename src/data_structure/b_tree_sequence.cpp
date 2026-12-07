@@ -30,6 +30,7 @@ void BTreeSequence::build(const Instance& instance, Edge reference, std::span<co
   freeInners_.clear();
   leafOf_.assign(static_cast<std::size_t>(instance.size()), kNone);
   root_ = {};
+  best_ = kInfinity;
   if (path.empty()) return;
 
   // Nodes about 3/4 full, so that the first updates rarely split or merge.
@@ -44,7 +45,6 @@ void BTreeSequence::build(const Instance& instance, Edge reference, std::span<co
       leaf.set(leaf.count++, makeEntry(path[k].id, path[k].from, path[k].to));
       leafOf_[path[k].id] = v;
     }
-    pull({v, 0});
     level.push_back(v);
   }
   std::int32_t height = 0;
@@ -56,26 +56,24 @@ void BTreeSequence::build(const Instance& instance, Edge reference, std::span<co
     for (std::size_t i = 0; i < count; ++i) {
       const Index v = newInner(height);
       for (std::size_t k = groupStart(i, level.size(), count); k < groupStart(i + 1, level.size(), count); ++k) {
-        setChild(v, inners_[v].count++, level[k]);
+        writeChild(v, inners_[v].count++, {level[k], height - 1});
       }
-      pull({v, height});
       next.push_back(v);
     }
     std::swap(level, next);
   }
   root_ = {level.front(), height};
   setParent(root_, kNone);
-}
-
-Candidate BTreeSequence::best() const {
-  assert(!root_.empty());
-  return root_.height == 0 ? leaves_[root_.node].best : inners_[root_.node].best;
+  best_ = summarize(root_).best;
 }
 
 Edge BTreeSequence::oriented(EdgeId id) const {
   const Index leaf = leafOf_[id];
   bool reversed = leaves_[leaf].reversed;
-  for (Index u = leaves_[leaf].parent; u != kNone; u = inners_[u].parent) reversed ^= inners_[u].reversed;
+  Index child = leaf;
+  for (Index u = leaves_[leaf].parent; u != kNone; child = u, u = inners_[u].parent) {
+    reversed ^= inners_[u].reversed ^ inners_[u].flip[childSlot(u, child)];
+  }
   const Entry entry = leaves_[leaf].get(slotOf(leaf, id));
   return reversed ? Edge{id, entry.to, entry.from} : Edge{id, entry.from, entry.to};
 }
@@ -102,23 +100,23 @@ void BTreeSequence::applyTwoMove(EdgeId x, EdgeId y, Edge newA, Edge newB) {
 
   root_ = concat(concat(before, piece), after);
   setParent(root_, kNone);
+  best_ = summarize(root_).best;
 }
 
-// Overwrites the first (front) or last entry of t and updates the minima on the path.
+// Overwrites the first (front) or last entry of t and updates the summaries on the path.
 void BTreeSequence::replaceEnd(Tree t, bool front, const Entry& entry) {
-  scratch_.clear();
+  path_.clear();
   while (t.height > 0) {
     push(t);
-    scratch_.push_back(t.node);
-    const Inner& inner = inners_[t.node];
-    t = {inner.children[front ? 0 : inner.count - 1], t.height - 1};
+    const int i = front ? 0 : inners_[t.node].count - 1;
+    path_.push_back({t.node, i});
+    t = descend(t.node, i);
   }
   push(t);
   Leaf& leaf = leaves_[t.node];
   leaf.set(front ? 0 : leaf.count - 1, entry);
   leafOf_[entry.id] = t.node;
-  pull(t);
-  for (auto it = scratch_.rbegin(); it != scratch_.rend(); ++it) pull({*it, inners_[*it].height});
+  for (auto it = path_.rbegin(); it != path_.rend(); ++it) refresh(it->first, it->second);
 }
 
 BTreeSequence::Entry BTreeSequence::makeEntry(EdgeId id, Vertex from, Vertex to) const {
@@ -128,17 +126,19 @@ BTreeSequence::Entry BTreeSequence::makeEntry(EdgeId id, Vertex from, Vertex to)
 }
 
 BTreeSequence::Index BTreeSequence::newLeaf() {
+  Index v;
   if (!freeLeaves_.empty()) {
-    const Index v = freeLeaves_.back();
+    v = freeLeaves_.back();
     freeLeaves_.pop_back();
-    Leaf& leaf = leaves_[v];
-    leaf.parent = kNone;
-    leaf.count = 0;
-    leaf.reversed = false;
-    return v;
+  } else {
+    leaves_.emplace_back();
+    v = static_cast<Index>(leaves_.size()) - 1;
   }
-  leaves_.emplace_back();
-  return static_cast<Index>(leaves_.size()) - 1;
+  Leaf& leaf = leaves_[v];
+  leaf.parent = kNone;
+  leaf.count = 0;
+  leaf.reversed = false;
+  return v;
 }
 
 BTreeSequence::Index BTreeSequence::newInner(std::int32_t height) {
@@ -154,14 +154,43 @@ BTreeSequence::Index BTreeSequence::newInner(std::int32_t height) {
   inner.parent = kNone;
   inner.count = 0;
   inner.height = height;
-  inner.size = 0;
   inner.reversed = false;
   return v;
 }
 
+// Reads only the node itself.
+BTreeSequence::Summary BTreeSequence::summarize(Tree t) const {
+  Summary s{0, kInfinity, kInfinity};
+  if (t.empty()) return s;
+  bool reversed;
+  if (t.height == 0) {
+    const Leaf& leaf = leaves_[t.node];
+    for (int i = 0; i < leaf.count; ++i) {
+      s.best = std::min(s.best, Candidate{leaf.delta[i], leaf.id[i]});
+      s.bestReversed = std::min(s.bestReversed, Candidate{leaf.deltaReversed[i], leaf.id[i]});
+    }
+    s.size = leaf.count;
+    reversed = leaf.reversed;
+  } else {
+    const Inner& inner = inners_[t.node];
+    for (int i = 0; i < inner.count; ++i) {
+      s.size += inner.size[i];
+      s.best = std::min(s.best, inner.best[i]);
+      s.bestReversed = std::min(s.bestReversed, inner.bestReversed[i]);
+    }
+    reversed = inner.reversed;
+  }
+  if (reversed) std::swap(s.best, s.bestReversed);
+  return s;
+}
+
 std::int32_t BTreeSequence::sizeOf(Tree t) const {
   if (t.empty()) return 0;
-  return t.height == 0 ? leaves_[t.node].count : inners_[t.node].size;
+  if (t.height == 0) return leaves_[t.node].count;
+  const Inner& inner = inners_[t.node];
+  std::int32_t size = 0;
+  for (int i = 0; i < inner.count; ++i) size += inner.size[i];
+  return size;
 }
 
 void BTreeSequence::setParent(Tree t, Index parent) {
@@ -170,31 +199,14 @@ void BTreeSequence::setParent(Tree t, Index parent) {
   else inners_[t.node].parent = parent;
 }
 
-void BTreeSequence::setChild(Index v, int slot, Index child) {
-  inners_[v].children[slot] = child;
-  setParent({child, inners_[v].height - 1}, v);
-}
-
-void BTreeSequence::insertChild(Index v, int slot, Index child) {
-  Inner& inner = inners_[v];
-  for (int i = inner.count; i > slot; --i) inner.children[i] = inner.children[i - 1];
-  ++inner.count;
-  setChild(v, slot, child);
-}
-
+// Marks the whole subtree as reversed. Its summary in a parent slot, if any, is the caller's.
 void BTreeSequence::flip(Tree t) {
   if (t.empty()) return;
-  if (t.height == 0) {
-    Leaf& leaf = leaves_[t.node];
-    leaf.reversed = !leaf.reversed;
-    std::swap(leaf.best, leaf.bestReversed);
-  } else {
-    Inner& inner = inners_[t.node];
-    inner.reversed = !inner.reversed;
-    std::swap(inner.best, inner.bestReversed);
-  }
+  if (t.height == 0) leaves_[t.node].reversed = !leaves_[t.node].reversed;
+  else inners_[t.node].reversed = !inners_[t.node].reversed;
 }
 
+// Carries out a pending reversal on the node's own arrays; children are not touched.
 void BTreeSequence::push(Tree t) {
   if (t.height == 0) {
     Leaf& leaf = leaves_[t.node];
@@ -209,47 +221,68 @@ void BTreeSequence::push(Tree t) {
     std::reverse(leaf.deltaReversed.begin(), leaf.deltaReversed.begin() + n);
     std::swap_ranges(leaf.delta.begin(), leaf.delta.begin() + n, leaf.deltaReversed.begin());
     leaf.reversed = false;
-  } else {
-    Inner& inner = inners_[t.node];
-    if (!inner.reversed) return;
-    std::reverse(inner.children.begin(), inner.children.begin() + inner.count);
-    for (int i = 0; i < inner.count; ++i) flip({inner.children[i], inner.height - 1});
-    inner.reversed = false;
-  }
-}
-
-// Recomputes size and minima from the entries or children. t must be pushed.
-void BTreeSequence::pull(Tree t) {
-  if (t.height == 0) {
-    Leaf& leaf = leaves_[t.node];
-    Candidate best = kInfinity;
-    Candidate bestReversed = kInfinity;
-    for (int i = 0; i < leaf.count; ++i) {
-      best = std::min(best, Candidate{leaf.delta[i], leaf.id[i]});
-      bestReversed = std::min(bestReversed, Candidate{leaf.deltaReversed[i], leaf.id[i]});
-    }
-    leaf.best = best;
-    leaf.bestReversed = bestReversed;
     return;
   }
   Inner& inner = inners_[t.node];
-  inner.size = 0;
-  inner.best = kInfinity;
-  inner.bestReversed = kInfinity;
-  for (int i = 0; i < inner.count; ++i) {
-    const Index c = inner.children[i];
-    if (inner.height == 1) {
-      const Leaf& child = leaves_[c];
-      inner.size += child.count;
-      inner.best = std::min(inner.best, child.best);
-      inner.bestReversed = std::min(inner.bestReversed, child.bestReversed);
-    } else {
-      const Inner& child = inners_[c];
-      inner.size += child.size;
-      inner.best = std::min(inner.best, child.best);
-      inner.bestReversed = std::min(inner.bestReversed, child.bestReversed);
-    }
+  if (!inner.reversed) return;
+  const int n = inner.count;
+  std::reverse(inner.child.begin(), inner.child.begin() + n);
+  std::reverse(inner.size.begin(), inner.size.begin() + n);
+  std::reverse(inner.best.begin(), inner.best.begin() + n);
+  std::reverse(inner.bestReversed.begin(), inner.bestReversed.begin() + n);
+  std::swap_ranges(inner.best.begin(), inner.best.begin() + n, inner.bestReversed.begin());
+  std::reverse(inner.flip.begin(), inner.flip.begin() + n);
+  for (int i = 0; i < n; ++i) inner.flip[i] = !inner.flip[i];
+  inner.reversed = false;
+}
+
+// Child i of the pushed node v, with the slot's pending reversal moved into the child.
+BTreeSequence::Tree BTreeSequence::descend(Index v, int i) {
+  Inner& inner = inners_[v];
+  const Tree child{inner.child[i], inner.height - 1};
+  if (inner.flip[i]) {
+    inner.flip[i] = false;
+    flip(child);
   }
+  return child;
+}
+
+void BTreeSequence::setSlot(Index v, int i, const Slot& slot) {
+  Inner& inner = inners_[v];
+  inner.child[i] = slot.child;
+  inner.size[i] = slot.size;
+  inner.best[i] = slot.best;
+  inner.bestReversed[i] = slot.bestReversed;
+  inner.flip[i] = slot.flip;
+  setParent({slot.child, inner.height - 1}, v);
+}
+
+void BTreeSequence::writeChild(Index v, int i, Tree child) {
+  const Summary s = summarize(child);
+  setSlot(v, i, {child.node, s.size, s.best, s.bestReversed, false});
+}
+
+void BTreeSequence::insertChild(Index v, int i, Tree child) {
+  Inner& inner = inners_[v];
+  for (int k = inner.count; k > i; --k) {
+    inner.child[k] = inner.child[k - 1];
+    inner.size[k] = inner.size[k - 1];
+    inner.best[k] = inner.best[k - 1];
+    inner.bestReversed[k] = inner.bestReversed[k - 1];
+    inner.flip[k] = inner.flip[k - 1];
+  }
+  ++inner.count;
+  writeChild(v, i, child);
+}
+
+// Recomputes the stored summary of child i after it changed. Its slot bit must be clear.
+void BTreeSequence::refresh(Index v, int i) {
+  Inner& inner = inners_[v];
+  assert(!inner.flip[i]);
+  const Summary s = summarize({inner.child[i], inner.height - 1});
+  inner.size[i] = s.size;
+  inner.best[i] = s.best;
+  inner.bestReversed[i] = s.bestReversed;
 }
 
 // Turns an inner node whose children were changed into a tree root: empty if it has no
@@ -261,54 +294,65 @@ BTreeSequence::Tree BTreeSequence::collapse(Index v) {
     return {};
   }
   if (inners_[v].count == 1) {
-    const Tree child{inners_[v].children[0], height - 1};
+    push({v, height});
+    const Tree child = descend(v, 0);
     freeInner(v);
     setParent(child, kNone);
     return child;
   }
-  pull({v, height});
   return {v, height};
 }
 
 // (first `count` edges, the rest). Roots may be underfull and have stale parents.
+// Of the two parts of a node, the smaller one moves to a new node; the larger one stays.
 std::pair<BTreeSequence::Tree, BTreeSequence::Tree> BTreeSequence::split(Tree t, std::int32_t count) {
   if (t.empty() || count <= 0) return {{}, t};
   if (count >= sizeOf(t)) return {t, {}};
   push(t);
 
   if (t.height == 0) {
+    const int rightCount = leaves_[t.node].count - count;
     const Index w = newLeaf();
-    Leaf& a = leaves_[t.node];
-    Leaf& b = leaves_[w];
-    for (int i = count; i < a.count; ++i) {
-      b.set(b.count++, a.get(i));
-      leafOf_[a.id[i]] = w;
+    if (rightCount <= count) {
+      moveEntries(w, 0, t.node, count, rightCount);
+      leaves_[w].count = rightCount;
+      leaves_[t.node].count = count;
+      return {t, {w, 0}};
     }
-    a.count = count;
-    pull(t);
-    pull({w, 0});
-    return {t, {w, 0}};
+    moveEntries(w, 0, t.node, 0, count);
+    leaves_[w].count = count;
+    shiftEntries(t.node, count, 0, rightCount);
+    leaves_[t.node].count = rightCount;
+    return {{w, 0}, t};
   }
 
   const Index v = t.node;
   const std::int32_t height = t.height;
   int c = 0;
   std::int32_t before = 0;
-  for (;; ++c) {
-    const std::int32_t size = sizeOf({inners_[v].children[c], height - 1});
-    if (count < before + size) break;
-    before += size;
-  }
-  const Index child = inners_[v].children[c];
+  while (count >= before + inners_[v].size[c]) before += inners_[v].size[c++];
+  const Tree child = descend(v, c);
+  const int firstRight = count == before ? c : c + 1;  // c itself goes to neither side otherwise
+  const int rightCount = inners_[v].count - firstRight;
   const Index w = newInner(height);
-  const int firstRight = count == before ? c : c + 1;  // children moved to w
-  for (int i = firstRight; i < inners_[v].count; ++i) setChild(w, inners_[w].count++, inners_[v].children[i]);
-  inners_[v].count = c;
-  if (count == before) return {collapse(v), collapse(w)};
+  Index leftNode = v;
+  Index rightNode = w;
+  if (rightCount <= c) {
+    moveSlots(w, 0, v, firstRight, rightCount);
+    inners_[w].count = rightCount;
+    inners_[v].count = c;
+  } else {
+    moveSlots(w, 0, v, 0, c);
+    inners_[w].count = c;
+    shiftSlots(v, firstRight, 0, rightCount);
+    inners_[v].count = rightCount;
+    std::swap(leftNode, rightNode);
+  }
+  if (count == before) return {collapse(leftNode), collapse(rightNode)};
 
-  const auto [childLeft, childRight] = split({child, height - 1}, count - before);
-  const Tree left = concat(collapse(v), childLeft);
-  const Tree right = concat(childRight, collapse(w));
+  const auto [childLeft, childRight] = split(child, count - before);
+  const Tree left = concat(collapse(leftNode), childLeft);
+  const Tree right = concat(childRight, collapse(rightNode));
   return {left, right};
 }
 
@@ -330,10 +374,9 @@ BTreeSequence::Tree BTreeSequence::concat(Tree left, Tree right) {
   }
   if (b == kNone) return {a, height};
   const Index root = newInner(height + 1);
-  setChild(root, 0, a);
-  setChild(root, 1, b);
+  writeChild(root, 0, {a, height});
+  writeChild(root, 1, {b, height});
   inners_[root].count = 2;
-  pull({root, height + 1});
   return {root, height + 1};
 }
 
@@ -343,13 +386,15 @@ BTreeSequence::Index BTreeSequence::insertRight(Index v, Tree right) {
   const std::int32_t height = inners_[v].height;
   push({v, height});
   const int last = inners_[v].count - 1;
-  const Tree child{inners_[v].children[last], height - 1};
+  const Tree child = descend(v, last);
   if (child.height == right.height) {
     const auto [a, b] = mergeEqual(child, right);
-    setChild(v, last, a);
-    if (b != kNone) insertChild(v, last + 1, b);
-  } else if (const Index extra = insertRight(child.node, right); extra != kNone) {
-    insertChild(v, last + 1, extra);
+    writeChild(v, last, {a, child.height});
+    if (b != kNone) insertChild(v, last + 1, {b, child.height});
+  } else {
+    const Index extra = insertRight(child.node, right);
+    refresh(v, last);
+    if (extra != kNone) insertChild(v, last + 1, {extra, child.height});
   }
   return finishInsert(v);
 }
@@ -359,96 +404,159 @@ BTreeSequence::Index BTreeSequence::insertRight(Index v, Tree right) {
 BTreeSequence::Index BTreeSequence::insertLeft(Tree left, Index v) {
   const std::int32_t height = inners_[v].height;
   push({v, height});
-  const Tree child{inners_[v].children[0], height - 1};
+  const Tree child = descend(v, 0);
   if (child.height == left.height) {
     const auto [a, b] = mergeEqual(left, child);
-    setChild(v, 0, a);
-    if (b != kNone) insertChild(v, 1, b);
-  } else if (const Index extra = insertLeft(left, child.node); extra != kNone) {
-    insertChild(v, 1, extra);
+    writeChild(v, 0, {a, child.height});
+    if (b != kNone) insertChild(v, 1, {b, child.height});
+  } else {
+    const Index extra = insertLeft(left, child.node);
+    refresh(v, 0);
+    if (extra != kNone) insertChild(v, 1, {extra, child.height});
   }
   return finishInsert(v);
 }
 
+// Splits v in halves if it overflowed; returns the right half or kNone.
 BTreeSequence::Index BTreeSequence::finishInsert(Index v) {
-  const std::int32_t height = inners_[v].height;
-  if (inners_[v].count <= kInnerMax) {
-    pull({v, height});
-    return kNone;
-  }
-  const Index w = newInner(height);
+  if (inners_[v].count <= kInnerMax) return kNone;
+  const Index w = newInner(inners_[v].height);
   const int half = inners_[v].count / 2;
-  for (int i = half; i < inners_[v].count; ++i) setChild(w, inners_[w].count++, inners_[v].children[i]);
+  moveSlots(w, 0, v, half, inners_[v].count - half);
+  inners_[w].count = inners_[v].count - half;
   inners_[v].count = half;
-  pull({v, height});
-  pull({w, height});
   return w;
 }
 
-// a followed by b, both of the same height: merged into a if everything fits, else spread
-// evenly over a and b (so both are at least half full). Returns (a, b or kNone).
+// a followed by b, both of the same height: merged into one node if everything fits (the
+// smaller node's items move into the larger one), else balanced by moving only the items
+// needed. Returns (left node, right node or kNone).
 std::pair<BTreeSequence::Index, BTreeSequence::Index> BTreeSequence::mergeEqual(Tree a, Tree b) {
   push(a);
   push(b);
   if (a.height == 0) {
-    Leaf& left = leaves_[a.node];
-    Leaf& right = leaves_[b.node];
-    const int total = left.count + right.count;
+    const int na = leaves_[a.node].count;
+    const int nb = leaves_[b.node].count;
+    const int total = na + nb;
     if (total <= kLeafMax) {
-      for (int i = 0; i < right.count; ++i) {
-        left.set(left.count++, right.get(i));
-        leafOf_[right.id[i]] = a.node;
+      if (nb <= na) {
+        moveEntries(a.node, na, b.node, 0, nb);
+        leaves_[a.node].count = total;
+        freeLeaf(b.node);
+        return {a.node, kNone};
       }
-      freeLeaf(b.node);
-      pull(a);
-      return {a.node, kNone};
+      shiftEntries(b.node, 0, na, nb);
+      moveEntries(b.node, 0, a.node, 0, na);
+      leaves_[b.node].count = total;
+      freeLeaf(a.node);
+      return {b.node, kNone};
     }
-    std::array<Entry, 2 * kLeafMax> all;
-    for (int i = 0; i < left.count; ++i) all[i] = left.get(i);
-    for (int i = 0; i < right.count; ++i) all[left.count + i] = right.get(i);
     const int half = total / 2;
-    left.count = half;
-    right.count = total - half;
-    for (int i = 0; i < half; ++i) left.set(i, all[i]);
-    for (int i = half; i < total; ++i) right.set(i - half, all[i]);
-    for (int i = 0; i < right.count; ++i) leafOf_[right.id[i]] = b.node;
-    for (int i = 0; i < left.count; ++i) leafOf_[left.id[i]] = a.node;
-    pull(a);
-    pull(b);
+    if (na > half) {
+      const int k = na - half;
+      shiftEntries(b.node, 0, k, nb);
+      moveEntries(b.node, 0, a.node, half, k);
+      leaves_[b.node].count = nb + k;
+    } else {
+      const int k = half - na;
+      moveEntries(a.node, na, b.node, 0, k);
+      shiftEntries(b.node, k, 0, nb - k);
+      leaves_[b.node].count = nb - k;
+    }
+    leaves_[a.node].count = half;
     return {a.node, b.node};
   }
 
-  const int total = inners_[a.node].count + inners_[b.node].count;
-  std::array<Index, 2 * (kInnerMax + 1)> all;
-  std::copy_n(inners_[a.node].children.begin(), inners_[a.node].count, all.begin());
-  std::copy_n(inners_[b.node].children.begin(), inners_[b.node].count, all.begin() + inners_[a.node].count);
-  const int half = total <= kInnerMax ? total : total / 2;
-  inners_[a.node].count = half;
-  inners_[b.node].count = total - half;
-  for (int i = 0; i < half; ++i) setChild(a.node, i, all[i]);
-  for (int i = half; i < total; ++i) setChild(b.node, i - half, all[i]);
-  pull(a);
+  const int na = inners_[a.node].count;
+  const int nb = inners_[b.node].count;
+  const int total = na + nb;
   if (total <= kInnerMax) {
-    freeInner(b.node);
-    return {a.node, kNone};
+    if (nb <= na) {
+      moveSlots(a.node, na, b.node, 0, nb);
+      inners_[a.node].count = total;
+      freeInner(b.node);
+      return {a.node, kNone};
+    }
+    shiftSlots(b.node, 0, na, nb);
+    moveSlots(b.node, 0, a.node, 0, na);
+    inners_[b.node].count = total;
+    freeInner(a.node);
+    return {b.node, kNone};
   }
-  pull(b);
+  const int half = total / 2;
+  if (na > half) {
+    const int k = na - half;
+    shiftSlots(b.node, 0, k, nb);
+    moveSlots(b.node, 0, a.node, half, k);
+    inners_[b.node].count = nb + k;
+  } else {
+    const int k = half - na;
+    moveSlots(a.node, na, b.node, 0, k);
+    shiftSlots(b.node, k, 0, nb - k);
+    inners_[b.node].count = nb - k;
+  }
+  inners_[a.node].count = half;
   return {a.node, b.node};
 }
 
+// Moves `count` slots/entries inside one node; parents and leafOf_ stay valid.
+void BTreeSequence::shiftSlots(Index v, int from, int to, int count) {
+  Inner& inner = inners_[v];
+  const auto shift = [&](auto& array) {
+    if (to < from) std::copy(array.begin() + from, array.begin() + from + count, array.begin() + to);
+    else std::copy_backward(array.begin() + from, array.begin() + from + count, array.begin() + to + count);
+  };
+  shift(inner.child);
+  shift(inner.size);
+  shift(inner.best);
+  shift(inner.bestReversed);
+  shift(inner.flip);
+}
+
+void BTreeSequence::shiftEntries(Index leaf, int from, int to, int count) {
+  Leaf& node = leaves_[leaf];
+  const auto shift = [&](auto& array) {
+    if (to < from) std::copy(array.begin() + from, array.begin() + from + count, array.begin() + to);
+    else std::copy_backward(array.begin() + from, array.begin() + from + count, array.begin() + to + count);
+  };
+  shift(node.id);
+  shift(node.from);
+  shift(node.to);
+  shift(node.delta);
+  shift(node.deltaReversed);
+}
+
+// Copies `count` slots/entries to another node and points the moved children/edges at it.
+void BTreeSequence::moveSlots(Index dst, int dstPos, Index src, int srcPos, int count) {
+  for (int i = 0; i < count; ++i) setSlot(dst, dstPos + i, inners_[src].get(srcPos + i));
+}
+
+void BTreeSequence::moveEntries(Index dst, int dstPos, Index src, int srcPos, int count) {
+  Leaf& to = leaves_[dst];
+  const Leaf& from = leaves_[src];
+  for (int i = 0; i < count; ++i) {
+    to.set(dstPos + i, from.get(srcPos + i));
+    leafOf_[from.id[srcPos + i]] = dst;
+  }
+}
+
 std::int32_t BTreeSequence::positionOf(EdgeId id) {
-  // Push pending reversals top-down so that the order of children on the path is final.
+  // Push pending reversals top-down so that the order on the path is final.
   const Index leaf = leafOf_[id];
   scratch_.clear();
   for (Index u = leaves_[leaf].parent; u != kNone; u = inners_[u].parent) scratch_.push_back(u);
-  for (auto it = scratch_.rbegin(); it != scratch_.rend(); ++it) push({*it, inners_[*it].height});
+  for (std::size_t k = scratch_.size(); k-- > 0;) {
+    const Index u = scratch_[k];
+    push({u, inners_[u].height});
+    descend(u, childSlot(u, k > 0 ? scratch_[k - 1] : leaf));
+  }
   push({leaf, 0});
 
   std::int32_t position = slotOf(leaf, id);
   Index child = leaf;
   for (const Index u : scratch_) {
     const Inner& inner = inners_[u];
-    for (int i = 0; inner.children[i] != child; ++i) position += sizeOf({inner.children[i], inner.height - 1});
+    for (int i = 0; inner.child[i] != child; ++i) position += inner.size[i];
     child = u;
   }
   return position;
@@ -461,53 +569,56 @@ int BTreeSequence::slotOf(Index leaf, EdgeId id) const {
   return slot;
 }
 
-bool BTreeSequence::isValid() const {
-  bool ok = true;
-  if (!root_.empty()) {
-    if (root_.height == 0 ? leaves_[root_.node].parent != kNone : inners_[root_.node].parent != kNone) ok = false;
-    checkSubtree(root_, kNone, true, ok);
-  }
-  return ok;
+int BTreeSequence::childSlot(Index v, Index child) const {
+  const Inner& inner = inners_[v];
+  int slot = 0;
+  while (inner.child[slot] != child) ++slot;
+  return slot;
 }
 
-// Returns the subtree's number of edges.
-int BTreeSequence::checkSubtree(Tree t, Index parent, bool isRoot, bool& ok) const {
-  Candidate best = kInfinity;
-  Candidate bestReversed = kInfinity;
+bool BTreeSequence::isValid() const {
+  if (root_.empty()) return true;
+  bool ok = true;
+  if (root_.height == 0 ? leaves_[root_.node].parent != kNone : inners_[root_.node].parent != kNone) ok = false;
+  const Summary s = checkSubtree(root_, kNone, true, false, ok);
+  return ok && s.best == best_;
+}
+
+// Returns the subtree's summary computed from its entries, after a pending reversal
+// `flipAbove` from the parent's slot.
+BTreeSequence::Summary BTreeSequence::checkSubtree(Tree t, Index parent, bool isRoot, bool flipAbove,
+                                                   bool& ok) const {
+  Summary s{0, kInfinity, kInfinity};
   bool reversed;
-  int size = 0;
   if (t.height == 0) {
     const Leaf& leaf = leaves_[t.node];
     if (!isRoot && (leaf.parent != parent || leaf.count < kLeafMin)) ok = false;
     if (leaf.count < 1 || leaf.count > kLeafMax) ok = false;
     for (int i = 0; i < leaf.count; ++i) {
-      const Entry entry = leaf.get(i);
-      if (leafOf_[entry.id] != t.node) ok = false;
-      best = std::min(best, Candidate{entry.delta, entry.id});
-      bestReversed = std::min(bestReversed, Candidate{entry.deltaReversed, entry.id});
+      if (leafOf_[leaf.id[i]] != t.node) ok = false;
+      s.best = std::min(s.best, Candidate{leaf.delta[i], leaf.id[i]});
+      s.bestReversed = std::min(s.bestReversed, Candidate{leaf.deltaReversed[i], leaf.id[i]});
     }
-    size = leaf.count;
+    s.size = leaf.count;
     reversed = leaf.reversed;
-    if (reversed) std::swap(best, bestReversed);
-    if (!(leaf.best == best) || !(leaf.bestReversed == bestReversed)) ok = false;
-    return size;
+  } else {
+    const Inner& inner = inners_[t.node];
+    if (inner.height != t.height) ok = false;
+    if (!isRoot && (inner.parent != parent || inner.count < kInnerMin)) ok = false;
+    if (inner.count < 2 || inner.count > kInnerMax) ok = false;
+    for (int i = 0; i < inner.count; ++i) {
+      const Summary c = checkSubtree({inner.child[i], t.height - 1}, t.node, false, inner.flip[i], ok);
+      if (c.size != inner.size[i] || !(c.best == inner.best[i]) || !(c.bestReversed == inner.bestReversed[i])) {
+        ok = false;
+      }
+      s.size += c.size;
+      s.best = std::min(s.best, c.best);
+      s.bestReversed = std::min(s.bestReversed, c.bestReversed);
+    }
+    reversed = inner.reversed;
   }
-  const Inner& inner = inners_[t.node];
-  if (inner.height != t.height) ok = false;
-  if (!isRoot && (inner.parent != parent || inner.count < kInnerMin)) ok = false;
-  if (inner.count < 2 || inner.count > kInnerMax) ok = false;
-  for (int i = 0; i < inner.count; ++i) {
-    const Tree child{inner.children[i], t.height - 1};
-    size += checkSubtree(child, t.node, false, ok);
-    const Candidate childBest = child.height == 0 ? leaves_[child.node].best : inners_[child.node].best;
-    const Candidate childBestReversed =
-        child.height == 0 ? leaves_[child.node].bestReversed : inners_[child.node].bestReversed;
-    best = std::min(best, childBest);
-    bestReversed = std::min(bestReversed, childBestReversed);
-  }
-  if (inner.reversed) std::swap(best, bestReversed);
-  if (inner.size != size || !(inner.best == best) || !(inner.bestReversed == bestReversed)) ok = false;
-  return size;
+  if (reversed != flipAbove) std::swap(s.best, s.bestReversed);
+  return s;
 }
 
 }  // namespace twoopt
