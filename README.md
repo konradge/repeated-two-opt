@@ -23,7 +23,7 @@ ctest --test-dir build --output-on-failure
 ```bash
 build/generate instance euclidean 1000 42 > instance.txt   # uniform|metric|euclidean|clustered|circle|grid
 build/generate tour random 1000 42 > tour.txt               # identity|random
-build/two_opt instance.txt --tour tour.txt --algorithm treap   # or naive; --print-tour
+build/two_opt instance.txt --tour tour.txt --algorithm treap   # or redblack, twolevel, naive; --print-tour
 ```
 
 Benchmark (one CSV row per run; preprocessing is included in the time; build in Release):
@@ -59,6 +59,8 @@ reverse it lazily, insert the two new edges, and join.
 include/twoopt/                   src/
   data_structure/                   data_structure/
     edge_sequence.hpp                 treap_sequence.hpp/.cpp      T(e) as a treap with lazy reversal
+                                      red_black_sequence.hpp/.cpp  red-black tree, join-based split/join
+                                      two_level_list_sequence.*    Fredman et al.'s two-level list, O(√n)
   algorithm/                        algorithm/
     two_opt_algorithm.hpp             repeated_two_opt.hpp/.cpp    Theorem 7/9, templated on T(e)
                                       naive_two_opt.hpp/.cpp       Θ(n²) reference search
@@ -85,6 +87,13 @@ compared with `NaiveTwoOpt` in `tests/test_repeated_two_opt.cpp`.
 
 ## Differences from the paper
 
-- The paper uses red-black trees (worst-case O(log n)). The treap gives expected
-  O(log n) per operation.
+- The paper uses red-black trees (worst-case O(log n)); `RedBlackSequence` follows it,
+  `TreapSequence` gives expected O(log n) per operation. Split and concatenation of the
+  red-black tree use join(L, k, R) as in Blelloch, Ferizovic, Sun, "Just Join for Parallel
+  Ordered Sets" (SPAA 2016).
+- `RedBlackSequence` stores an edge in every node; the paper stores edges only in the
+  leaves. Both give O(log n) depth and the same subtree minima.
+- `TwoLevelListSequence` is not in the paper: the two-level doubly-linked list of Fredman,
+  Johnson, McGeoch, Ostheimer (J. Algorithms 18, 1995) with per-segment minima, giving
+  O(√n) per update and O(n√n) per iteration.
 - Each of the n² tree nodes takes about 80 bytes; n = 1500 needs about 200 MB.

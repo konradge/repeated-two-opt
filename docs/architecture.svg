@@ -82,9 +82,9 @@
   <text x="147.5" y="652" text-anchor="middle" class="file">src/…/treap_sequence.*</text>
   <text x="147.5" y="670" text-anchor="middle" class="note">expected O(log n) per update</text>
 
-  <rect x="275" y="610" width="215" height="70" rx="6" class="planned"/>
-  <text x="382.5" y="634" text-anchor="middle" class="name gray">RedBlackSequence</text>
-  <text x="382.5" y="652" text-anchor="middle" class="note">planned · as in the paper</text>
+  <rect x="275" y="610" width="215" height="70" rx="6" class="impl"/>
+  <text x="382.5" y="634" text-anchor="middle" class="name">RedBlackSequence</text>
+  <text x="382.5" y="652" text-anchor="middle" class="file">src/…/red_black_sequence.*</text>
   <text x="382.5" y="670" text-anchor="middle" class="note">worst-case O(log n)</text>
 
   <rect x="510" y="610" width="215" height="70" rx="6" class="planned"/>
@@ -92,9 +92,9 @@
   <text x="617.5" y="652" text-anchor="middle" class="note">planned · Fredman: small n</text>
   <text x="617.5" y="670" text-anchor="middle" class="note">O(n) per update</text>
 
-  <rect x="745" y="610" width="215" height="70" rx="6" class="planned"/>
-  <text x="852.5" y="634" text-anchor="middle" class="name gray">TwoLevelListSequence</text>
-  <text x="852.5" y="652" text-anchor="middle" class="note">planned · Fredman et al.</text>
+  <rect x="745" y="610" width="215" height="70" rx="6" class="impl"/>
+  <text x="852.5" y="634" text-anchor="middle" class="name">TwoLevelListSequence</text>
+  <text x="852.5" y="652" text-anchor="middle" class="file">src/…/two_level_list_sequence.*</text>
   <text x="852.5" y="670" text-anchor="middle" class="note">O(√n) per update</text>
 
   <!-- Shared building blocks -->
