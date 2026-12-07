@@ -20,6 +20,7 @@
 
 #include "algorithm/naive_two_opt.hpp"
 #include "algorithm/repeated_two_opt.hpp"
+#include "data_structure/b_tree_sequence.hpp"
 #include "data_structure/red_black_sequence.hpp"
 #include "data_structure/treap_sequence.hpp"
 #include "data_structure/two_level_list_sequence.hpp"
@@ -31,7 +32,7 @@ namespace {
 
 constexpr const char* kUsage =
     "usage: benchmark [options]\n"
-    "  --algorithms <list>   comma-separated: treap,redblack,twolevel,naive (default treap,naive)\n"
+    "  --algorithms <list>   comma-separated: treap,redblack,twolevel,btree,naive (default treap,naive)\n"
     "  --min-size <n>        smallest input size                     (default = --step)\n"
     "  --max-size <n>        largest input size                      (default 1000)\n"
     "  --step <n>            size increment                          (default 100)\n"
@@ -99,7 +100,7 @@ Options parse(const std::vector<std::string>& args) {
     throw std::invalid_argument("invalid sizes or counts (need step >= 1, 5 <= min-size <= max-size, iterations >= 1)");
   if (o.algorithms.empty()) throw std::invalid_argument("no algorithm given");
   for (const auto& a : o.algorithms)
-    if (a != "treap" && a != "redblack" && a != "twolevel" && a != "naive") throw std::invalid_argument("unknown algorithm: " + a);
+    if (a != "treap" && a != "redblack" && a != "twolevel" && a != "btree" && a != "naive") throw std::invalid_argument("unknown algorithm: " + a);
   if (o.tour != "random" && o.tour != "identity") throw std::invalid_argument("unknown tour kind: " + o.tour);
   return o;
 }
@@ -167,6 +168,7 @@ Result measure(const Instance& instance, const Tour& start, long long maxMoves) 
 Result run(const std::string& algorithm, const Instance& instance, const Tour& start, long long maxMoves) {
   if (algorithm == "treap") return measure<RepeatedTwoOpt<TreapSequence>>(instance, start, maxMoves);
   if (algorithm == "redblack") return measure<RepeatedTwoOpt<RedBlackSequence>>(instance, start, maxMoves);
+  if (algorithm == "btree") return measure<RepeatedTwoOpt<BTreeSequence>>(instance, start, maxMoves);
   if (algorithm == "twolevel") return measure<RepeatedTwoOpt<TwoLevelListSequence>>(instance, start, maxMoves);
   return measure<NaiveTwoOpt>(instance, start, maxMoves);
 }

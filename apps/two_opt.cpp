@@ -7,6 +7,7 @@
 
 #include "algorithm/naive_two_opt.hpp"
 #include "algorithm/repeated_two_opt.hpp"
+#include "data_structure/b_tree_sequence.hpp"
 #include "data_structure/red_black_sequence.hpp"
 #include "data_structure/treap_sequence.hpp"
 #include "data_structure/two_level_list_sequence.hpp"
@@ -17,7 +18,7 @@ using namespace twoopt;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: two_opt <instance-file> [--tour <tour-file>] [--algorithm treap|redblack|twolevel|naive] [--print-tour]\n"
+    "usage: two_opt <instance-file> [--tour <tour-file>] [--algorithm treap|redblack|twolevel|btree|naive] [--print-tour]\n"
     "       without --tour the identity tour 0, 1, ..., n-1 is used\n";
 
 struct Options {
@@ -77,6 +78,9 @@ int main(int argc, char** argv) {
       run(algorithm, instance, options);
     } else if (options.algorithm == "twolevel") {
       RepeatedTwoOpt<TwoLevelListSequence> algorithm(instance, std::move(tour));
+      run(algorithm, instance, options);
+    } else if (options.algorithm == "btree") {
+      RepeatedTwoOpt<BTreeSequence> algorithm(instance, std::move(tour));
       run(algorithm, instance, options);
     } else if (options.algorithm == "naive") {
       NaiveTwoOpt algorithm(instance, std::move(tour));
