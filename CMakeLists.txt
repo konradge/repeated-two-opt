@@ -11,6 +11,7 @@ endif()
 
 add_library(twoopt
   src/data_structure/treap_sequence.cpp
+  src/data_structure/b_tree_sequence.cpp
   src/data_structure/red_black_sequence.cpp
   src/data_structure/two_level_list_sequence.cpp
   src/algorithm/naive_two_opt.cpp

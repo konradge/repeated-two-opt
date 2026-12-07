@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "data_structure/b_tree_sequence.hpp"
 #include "data_structure/red_black_sequence.hpp"
 #include "data_structure/treap_sequence.hpp"
 #include "data_structure/two_level_list_sequence.hpp"
@@ -50,5 +51,6 @@ void RepeatedTwoOpt<Sequence>::rebuild(EdgeId e) {
 template class RepeatedTwoOpt<TreapSequence>;
 template class RepeatedTwoOpt<RedBlackSequence>;
 template class RepeatedTwoOpt<TwoLevelListSequence>;
+template class RepeatedTwoOpt<BTreeSequence>;
 
 }  // namespace twoopt
