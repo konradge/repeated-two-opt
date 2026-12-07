@@ -112,9 +112,11 @@ void BTreeSequence::replaceEnd(Tree t, bool front, const Entry& entry) {
     path_.push_back({t.node, i});
     t = descend(t.node, i);
   }
-  push(t);
+  // The leaf keeps its direction flag: write the entry where the flag puts it, turned around
+  // if the leaf is reversed.
   Leaf& leaf = leaves_[t.node];
-  leaf.set(front ? 0 : leaf.count - 1, entry);
+  const int slot = front != leaf.reversed ? 0 : leaf.count - 1;
+  leaf.set(slot, leaf.reversed ? Entry{entry.id, entry.to, entry.from, entry.deltaReversed, entry.delta} : entry);
   leafOf_[entry.id] = t.node;
   for (auto it = path_.rbegin(); it != path_.rend(); ++it) refresh(it->first, it->second);
 }
@@ -207,6 +209,8 @@ void BTreeSequence::flip(Tree t) {
 }
 
 // Carries out a pending reversal on the node's own arrays; children are not touched.
+// Leaves are reordered only here, i.e. only before entries move between leaves (split,
+// mergeEqual); everywhere else a reversed leaf is read through its flag.
 void BTreeSequence::push(Tree t) {
   if (t.height == 0) {
     Leaf& leaf = leaves_[t.node];
@@ -550,9 +554,9 @@ std::int32_t BTreeSequence::positionOf(EdgeId id) {
     push({u, inners_[u].height});
     descend(u, childSlot(u, k > 0 ? scratch_[k - 1] : leaf));
   }
-  push({leaf, 0});
-
-  std::int32_t position = slotOf(leaf, id);
+  // The leaf is not reordered; its flag only mirrors the index.
+  const int slot = slotOf(leaf, id);
+  std::int32_t position = leaves_[leaf].reversed ? leaves_[leaf].count - 1 - slot : slot;
   Index child = leaf;
   for (const Index u : scratch_) {
     const Inner& inner = inners_[u];

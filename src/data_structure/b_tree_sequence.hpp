@@ -83,7 +83,7 @@ class BTreeSequence {
   struct Leaf {
     Index parent = kNone;
     std::int32_t count = 0;
-    bool reversed = false;  // entries still to be reversed
+    bool reversed = false;  // entries are stored back to front, every edge turned around
     std::array<EdgeId, kLeafMax> id;
     std::array<Vertex, kLeafMax> from;
     std::array<Vertex, kLeafMax> to;
