@@ -35,6 +35,8 @@ void BTreeSequence::build(const Instance& instance, Edge reference, std::span<co
   // Nodes about 3/4 full, so that the first updates rarely split or merge.
   std::vector<Index> level;
   const std::size_t leafCount = (path.size() + kLeafMax * 3 / 4 - 1) / (kLeafMax * 3 / 4);
+  // Room for leaves created by later splits, so that the pool rarely doubles its capacity.
+  leaves_.reserve(leafCount + leafCount / 2 + 1);
   for (std::size_t i = 0; i < leafCount; ++i) {
     const Index v = newLeaf();
     Leaf& leaf = leaves_[v];
