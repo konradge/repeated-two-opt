@@ -26,6 +26,15 @@ build/generate tour random 1000 42 > tour.txt               # identity|random
 build/two_opt instance.txt --tour tour.txt --algorithm treap   # or naive; --print-tour
 ```
 
+Benchmark (one CSV row per run; preprocessing is included in the time; build in Release):
+
+```bash
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release -j
+build-release/benchmark --max-size 2000 --step 200 --iterations 5 --warmup 1 \
+    --instance euclidean --time-limit 120 --output results.csv
+build-release/benchmark --help   # all options: algorithms, min size, seed, start tour, max moves, ...
+```
+
 Instance file: `n`, then the symmetric n×n weight matrix. Tour file: `n`, then the vertices
 in tour order. `#` starts a comment. Weights are integers, so all comparisons are exact.
 

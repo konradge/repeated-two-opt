@@ -29,6 +29,9 @@ target_link_libraries(two_opt PRIVATE twoopt)
 add_executable(generate apps/generate.cpp)
 target_link_libraries(generate PRIVATE twoopt)
 
+add_executable(benchmark apps/benchmark.cpp)
+target_link_libraries(benchmark PRIVATE twoopt)
+
 enable_testing()
 foreach(name test_tour test_treap_sequence test_repeated_two_opt test_paper_example)
   add_executable(${name} tests/${name}.cpp)
