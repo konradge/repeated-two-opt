@@ -2,6 +2,7 @@
 // testSequence() works for every EdgeSequence, so new backends only need one more call in main().
 #include <vector>
 
+#include "data_structure/b_tree_sequence.hpp"
 #include "data_structure/red_black_sequence.hpp"
 #include "data_structure/treap_sequence.hpp"
 #include "data_structure/two_level_list_sequence.hpp"
@@ -18,7 +19,7 @@ void testSequence() {
   Random random(11);
   std::vector<int> sizes;
   for (int n = 3; n <= 40; ++n) sizes.insert(sizes.end(), 3, n);
-  sizes.insert(sizes.end(), {100, 257, 1000});  // deeper trees, more segments
+  sizes.insert(sizes.end(), {100, 257, 1000, 10000});  // deeper trees, more segments
   for (std::size_t run = 0; run < sizes.size(); ++run) {
     const int n = sizes[run];
     const int trial = static_cast<int>(run);
@@ -56,5 +57,6 @@ int main() {
   testSequence<TreapSequence>();
   testSequence<RedBlackSequence>();
   testSequence<TwoLevelListSequence>();
+  testSequence<BTreeSequence>();
   return 0;
 }

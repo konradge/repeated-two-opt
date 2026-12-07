@@ -5,6 +5,7 @@
 
 #include "algorithm/naive_two_opt.hpp"
 #include "algorithm/repeated_two_opt.hpp"
+#include "data_structure/b_tree_sequence.hpp"
 #include "data_structure/red_black_sequence.hpp"
 #include "data_structure/treap_sequence.hpp"
 #include "data_structure/two_level_list_sequence.hpp"
@@ -16,6 +17,7 @@ using namespace twoopt;
 static_assert(TwoOptAlgorithm<RepeatedTwoOpt<TreapSequence>>);
 static_assert(TwoOptAlgorithm<RepeatedTwoOpt<RedBlackSequence>>);
 static_assert(TwoOptAlgorithm<RepeatedTwoOpt<TwoLevelListSequence>>);
+static_assert(TwoOptAlgorithm<RepeatedTwoOpt<BTreeSequence>>);
 
 namespace {
 
@@ -81,5 +83,6 @@ int main() {
   testAll<TreapSequence>(kinds);
   testAll<RedBlackSequence>(kinds);
   testAll<TwoLevelListSequence>(kinds);
+  testAll<BTreeSequence>(kinds);
   return 0;
 }
