@@ -136,7 +136,8 @@ struct Result {
   long long moves = 0;
   Weight initialLength = 0;
   Weight finalLength = 0;
-  double seconds = 0;
+  double seconds = 0;       // build and all moves
+  double buildSeconds = 0;  // constructor only (preprocessing)
   double memoryMiB = 0;  // peak heap memory of the algorithm object during the run
   bool reachedOptimum = false;
 };
@@ -149,6 +150,7 @@ Result measure(const Instance& instance, const Tour& start, long long maxMoves) 
   peakBytes = liveBytes;
   const auto t0 = std::chrono::steady_clock::now();
   Algorithm algorithm(instance, start);
+  r.buildSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   r.reachedOptimum = true;
   while (const auto move = algorithm.bestMove()) {
     if (maxMoves > 0 && r.moves == maxMoves) {
@@ -212,15 +214,15 @@ int main(int argc, char** argv) {
     csv << "# benchmark";
     for (int i = 1; i < argc; ++i) csv << ' ' << argv[i];
     csv << "\nalgorithm,instance,tour,n,iteration,seed,moves,reached_optimum,initial_length,final_length,"
-           "time_s,time_per_move_ms,memory_mib\n";
+           "time_s,time_per_move_ms,memory_mib,build_s,move_ms\n";
     csv << std::setprecision(6);
 
     std::vector<std::string> active = o.algorithms;
     std::cerr << std::fixed << std::setprecision(3);
-    std::cerr << "n       algorithm  median_ms median_moves  median_ms/move\n";
+    std::cerr << "n       algorithm  median_ms median_moves  median_ms/move  median_build_ms  median_move_ms\n";
 
     for (int n = o.minSize; n <= o.maxSize && !active.empty(); n += o.step) {
-      std::map<std::string, std::vector<double>> times, moves, perMove;
+      std::map<std::string, std::vector<double>> times, moves, perMove, builds, moveOnly;
       std::vector<std::string> tooSlow;
 
       for (int iteration = -o.warmup; iteration < o.iterations; ++iteration) {
@@ -238,13 +240,18 @@ int main(int argc, char** argv) {
             std::cerr << "warning: n=" << n << " iteration=" << iteration << ": " << algorithm
                       << " ends with length " << r.finalLength << ", expected " << reference << '\n';
           const double msPerMove = r.moves > 0 ? 1000.0 * r.seconds / static_cast<double>(r.moves) : 0;
+          // Per move without preprocessing; with --max-moves the build would otherwise dominate.
+          const double moveMs =
+              r.moves > 0 ? 1000.0 * (r.seconds - r.buildSeconds) / static_cast<double>(r.moves) : 0;
           csv << algorithm << ',' << o.instance << ',' << o.tour << ',' << n << ',' << iteration << ',' << seed
               << ',' << r.moves << ',' << r.reachedOptimum << ',' << r.initialLength << ',' << r.finalLength << ','
-              << r.seconds << ',' << msPerMove << ',' << r.memoryMiB << '\n';
+              << r.seconds << ',' << msPerMove << ',' << r.memoryMiB << ',' << r.buildSeconds << ',' << moveMs << '\n';
           csv.flush();
           times[algorithm].push_back(r.seconds);
           moves[algorithm].push_back(static_cast<double>(r.moves));
           perMove[algorithm].push_back(msPerMove);
+          builds[algorithm].push_back(1000.0 * r.buildSeconds);
+          moveOnly[algorithm].push_back(moveMs);
           if (o.timeLimit > 0 && r.seconds > o.timeLimit &&
               std::find(tooSlow.begin(), tooSlow.end(), algorithm) == tooSlow.end())
             tooSlow.push_back(algorithm);
@@ -254,7 +261,8 @@ int main(int argc, char** argv) {
       for (const auto& algorithm : active)
         std::cerr << std::left << std::setw(8) << n << std::setw(11) << algorithm << std::right << std::setw(8)
                   << 1000 * median(times[algorithm]) << std::setw(14) << median(moves[algorithm]) << std::setw(16)
-                  << median(perMove[algorithm]) << '\n';
+                  << median(perMove[algorithm]) << std::setw(17) << median(builds[algorithm]) << std::setw(16)
+                  << median(moveOnly[algorithm]) << '\n';
       for (const auto& algorithm : tooSlow) {
         std::cerr << "note: " << algorithm << " exceeded the time limit at n=" << n << ", skipping larger sizes\n";
         std::erase(active, algorithm);
