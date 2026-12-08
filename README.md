@@ -43,6 +43,17 @@ its own: `moves_s` is their sum, and `move_ms = search_ms + apply_ms` per move (
 (`move, delta, search_ms, apply_ms`), e.g. to see how the cost of a move changes during a run.
 Memory is counted by a replaced `operator new`, not from the resident set size.
 
+Plot any of these CSV files (results or trace, also from older benchmark versions; Python 3
+standard library only). Every chart becomes its own SVG file:
+
+```bash
+scripts/plot_results.py results.csv moves.csv          # -> results/*.svg and moves/*.svg
+scripts/plot_results.py results.csv -o figures/ --log-x --log-y --no-title
+scripts/plot_results.py --help   # --metrics, --algorithms, ...
+```
+
+For LaTeX, convert with `inkscape figure.svg -o figure.pdf` (or use the `svg` package).
+
 Instance file: `n`, then the symmetric n×n weight matrix. Tour file: `n`, then the vertices
 in tour order. `#` starts a comment. Weights are integers, so all comparisons are exact.
 
